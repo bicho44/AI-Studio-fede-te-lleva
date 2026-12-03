@@ -1,0 +1,260 @@
+{
+  "entities": {
+    "SiteContent": {
+      "title": "SiteContent",
+      "description": "Global site configuration including brand logo/favicon media references, dynamic primary/secondary/accent color palette, localized SEO metadata, hero copy, and contact details.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "logoMediaId": { "type": "string", "maxLength": 128 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "logoAlt": { "type": "string", "maxLength": 140 },
+        "faviconMediaId": { "type": "string", "maxLength": 128 },
+        "faviconUrl": { "type": "string", "maxLength": 500 },
+        "theme": { "type": "object", "description": "HEX color tokens primaryHex, secondaryHex, accentHex" },
+        "seo": { "type": "object", "description": "Localized metaTitle, metaDescription, keywords and ogImageUrl/ogMediaId" },
+        "hero": { "type": "object", "description": "Localized kicker, headline, subheadline, ctaLabel and imageUrl/imageMediaId" },
+        "contact": { "type": "object", "description": "Phone, WhatsApp, email, address and localized operating hours" },
+        "layout": { "type": "array", "description": "Ordered homepage block configurations (id, key, enabled, order, tintBg, custom localized eyebrow/title/lead)" },
+        "nightTariff": { "type": "object", "description": "Configurable night tariff schedule (enabled, startHour, endHour, surchargePercent, applyCategories)" },
+        "tripExtras": { "type": "array", "description": "Configurable trip extras ({ id, label, priceArs, active }) displayed in the quoter" },
+        "extraBlocks": { "type": "object", "description": "Legacy structured homepage content for FAQ items, Feature pillars, CTA Banner, and Custom Rich Text block" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteName", "theme", "seo", "hero", "contact", "updatedAt"]
+    },
+    "SiteBlock": {
+      "title": "SiteBlock",
+      "description": "Repeatable user-created dynamic homepage section (FAQ accordion, Feature cards, CTA banner, Custom HTML, or Split Media + Text).",
+      "type": "object",
+      "properties": {
+        "blockType": { "type": "string", "enum": ["features", "faq", "ctaBanner", "customBlock", "splitMedia"] },
+        "enabled": { "type": "boolean" },
+        "tintBg": { "type": "boolean" },
+        "faqItems": { "type": "array" },
+        "featureItems": { "type": "array" },
+        "ctaBanner": { "type": "object" },
+        "customBody": { "type": "object" },
+        "splitMedia": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockType", "enabled", "tintBg", "faqItems", "featureItems", "ctaBanner", "customBody", "splitMedia", "updatedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "WebP-compressed image stored in Firestore Media Library with dimensions, byte size, and quality metadata for quota visibility.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "dataUrl": { "type": "string", "minLength": 30, "maxLength": 480000, "pattern": "^data:image/webp;base64," },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "sizeBytes": { "type": "number" },
+        "quality": { "type": "number" },
+        "aspectPreset": { "type": "string", "maxLength": 24 },
+        "altText": { "type": "string", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "dataUrl", "width", "height", "sizeBytes", "quality", "aspectPreset", "altText", "createdAt", "updatedAt"]
+    },
+    "CmsSection": {
+      "title": "CmsSection",
+      "description": "Top-level editorial area (e.g. Historia, Quienes somos) that groups ordered CMS pages.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9-]+$" },
+        "title": { "type": "object", "description": "Localized { es, pt, en }" },
+        "description": { "type": "object", "description": "Localized { es, pt, en }" },
+        "sortOrder": { "type": "number" },
+        "showInNav": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "title", "description", "sortOrder", "showInNav", "status", "createdAt", "updatedAt"]
+    },
+    "CmsPage": {
+      "title": "CmsPage",
+      "description": "Ordered editorial page belonging to a CmsSection with category, tags, localized body, image reference, and page SEO.",
+      "type": "object",
+      "properties": {
+        "sectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9-]+$" },
+        "title": { "type": "object" },
+        "excerpt": { "type": "object" },
+        "body": { "type": "object" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tags": { "type": "array" },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "imageMediaId": { "type": "string", "maxLength": 128 },
+        "seoDescription": { "type": "object" },
+        "sortOrder": { "type": "number" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sectionId", "slug", "title", "excerpt", "body", "category", "tags", "imageUrl", "imageMediaId", "seoDescription", "sortOrder", "status", "createdAt", "updatedAt"]
+    },
+    "ServiceTier": {
+      "title": "ServiceTier",
+      "description": "Bookable transport service / vehicle tier with transparent ARS pricing formula and localized copy.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["urban", "airport", "excursion"] },
+        "vehicleTier": { "type": "string", "enum": ["standard", "suv4x4", "van"] },
+        "name": { "type": "object" },
+        "description": { "type": "object" },
+        "baseFareArs": { "type": "number" },
+        "perKmArs": { "type": "number" },
+        "perMinArs": { "type": "number" },
+        "maxPassengers": { "type": "number" },
+        "maxLuggage": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "imageMediaId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "vehicleTier", "name", "description", "baseFareArs", "perKmArs", "perMinArs", "maxPassengers", "maxLuggage", "imageUrl", "imageMediaId", "active", "sortOrder", "updatedAt"]
+    },
+    "FeaturedRoute": {
+      "title": "FeaturedRoute",
+      "description": "Curated San Carlos de Bariloche transfer or excursion route preset with coordinates and optional fixed fare.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["urban", "airport", "excursion"] },
+        "title": { "type": "object" },
+        "description": { "type": "object" },
+        "originName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "originLat": { "type": "number" },
+        "originLng": { "type": "number" },
+        "destinationName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "destinationLat": { "type": "number" },
+        "destinationLng": { "type": "number" },
+        "waypoints": { "type": "array", "description": "Ordered intermediate stops ({ id, label, address, lat, lng }) for multi-stop circuits" },
+        "isLoop": { "type": "boolean", "description": "Whether the circuit returns to its origin point" },
+        "stopMinutes": { "type": "number", "description": "Estimated waiting/viewpoint time across stops in minutes" },
+        "estimatedKm": { "type": "number", "description": "Estimated total route distance in km" },
+        "fixedFareArs": { "type": "number" },
+        "estimatedMin": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "imageMediaId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "title", "description", "originName", "originLat", "originLng", "destinationName", "destinationLat", "destinationLng", "fixedFareArs", "estimatedMin", "imageUrl", "imageMediaId", "active", "sortOrder", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Passenger trip reservation with real route metrics, ARS fare breakdown, masked payment metadata, and lifecycle status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingCode": { "type": "string", "minLength": 6, "maxLength": 20, "pattern": "^FTL-[A-Z0-9]{6}$" },
+        "serviceType": { "type": "string", "enum": ["urban", "airport", "excursion"] },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vehicleName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "origin": { "type": "object" },
+        "destination": { "type": "object" },
+        "waypoints": { "type": "array", "description": "Optional ordered intermediate stops ({ address, lat, lng })" },
+        "isLoop": { "type": "boolean" },
+        "routeTitle": { "type": "string", "maxLength": 120 },
+        "distanceKm": { "type": "number" },
+        "durationMin": { "type": "number" },
+        "scheduledFor": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "passengers": { "type": "number" },
+        "passengerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "passengerPhone": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "flightNumber": { "type": "string", "maxLength": 32 },
+        "extras": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "fareBreakdown": { "type": "object", "description": "baseArs, distanceArs, extrasArs, optional nightSurchargeArs/nightTariffApplied/nightTariffPercent, totalArs" },
+        "payment": { "type": "object" },
+        "status": { "type": "string", "enum": ["confirmed", "in_progress", "completed", "cancelled"] },
+        "driverNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "bookingCode", "serviceType", "serviceId", "vehicleName", "origin", "destination", "distanceKm", "durationMin", "scheduledFor", "passengers", "passengerName", "passengerPhone", "flightNumber", "extras", "notes", "fareBreakdown", "payment", "status", "driverNote", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Passenger feedback review moderated by administrators before public display.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "bookingCode": { "type": "string", "maxLength": 20 },
+        "serviceCategory": { "type": "string", "enum": ["urban", "airport", "excursion"] },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 8, "maxLength": 800 },
+        "language": { "type": "string", "enum": ["es", "pt", "en"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "authorName", "bookingCode", "serviceCategory", "rating", "comment", "language", "status", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account metadata and RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["customer", "admin"] },
+        "blocked": { "type": "boolean" },
+        "preferredLanguage": { "type": "string", "enum": ["es", "pt", "en"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "phone", "role", "blocked", "preferredLanguage", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/siteContent/{docId}": {
+      "schema": { "$ref": "#/entities/SiteContent" },
+      "description": "Global site brand, colors, SEO, hero, and contact settings."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Centralized WebP media library assets with byte size tracking."
+    },
+    "/cmsSections/{sectionId}": {
+      "schema": { "$ref": "#/entities/CmsSection" },
+      "description": "Top-level editorial areas (e.g. Historia, Quienes somos)."
+    },
+    "/cmsPages/{pageId}": {
+      "schema": { "$ref": "#/entities/CmsPage" },
+      "description": "Ordered pages belonging to CMS sections with categories and tags."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServiceTier" },
+      "description": "Fleet vehicle categories and ARS pricing formulas."
+    },
+    "/routes/{routeId}": {
+      "schema": { "$ref": "#/entities/FeaturedRoute" },
+      "description": "Featured Bariloche transfer and excursion presets."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Passenger bookings scoped by owner userId and admin management."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Moderated passenger reviews (public reads limited to approved)."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and RBAC role assignments."
+    },
+    "/siteBlocks/{blockId}": {
+      "schema": { "$ref": "#/entities/SiteBlock" },
+      "description": "Repeatable user-created homepage blocks (FAQ, Features, CTA Banner, Custom HTML, Split Media)."
+    }
+  }
+}

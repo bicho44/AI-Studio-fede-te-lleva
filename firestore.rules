@@ -1,0 +1,500 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isPrimaryAdmin() {
+      return isVerified() &&
+        'email' in request.auth.token &&
+        request.auth.token.email.lower() == 'bicho44@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.blocked == false
+      );
+    }
+
+    function isNotBlocked() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.blocked == false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    // Exact 3-key localized map: es/pt/en all exist and size == 3 prevents any extra keys
+    function isLoc(m, maxLen) {
+      return m is map && m.size() == 3 &&
+        m.es is string && m.es.size() <= maxLen &&
+        m.pt is string && m.pt.size() <= maxLen &&
+        m.en is string && m.en.size() <= maxLen;
+    }
+
+    function isHex(v) {
+      return v is string && v.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    // --- Validation Blueprints (All well below Firestore's 1,000-expression cap) ---
+
+    function isValidNightTariff(n) {
+      return n is map && n.size() == 5 &&
+        n.keys().hasOnly(['enabled', 'startHour', 'endHour', 'surchargePercent', 'applyCategories']) &&
+        n.enabled is bool &&
+        n.startHour is number && n.startHour >= 0 && n.startHour <= 23 &&
+        n.endHour is number && n.endHour >= 0 && n.endHour <= 23 &&
+        n.surchargePercent is number && n.surchargePercent >= 0 && n.surchargePercent <= 150 &&
+        n.applyCategories is list && n.applyCategories.size() <= 3 &&
+        (n.applyCategories.size() == 0 || n.applyCategories[0] in ['urban', 'airport', 'excursion']);
+    }
+
+    function isValidTripExtra(ex) {
+      return ex is map && ex.size() == 4 &&
+        ex.keys().hasOnly(['id', 'label', 'priceArs', 'active']) &&
+        isValidId(ex.id) &&
+        isLoc(ex.label, 80) &&
+        ex.priceArs is number && ex.priceArs >= 0 && ex.priceArs <= 1000000 &&
+        ex.active is bool;
+    }
+
+    function isValidFaqItem(f) {
+      return f is map && f.size() == 4 &&
+        f.keys().hasOnly(['id', 'question', 'answer', 'active']) &&
+        isValidId(f.id) &&
+        isLoc(f.question, 200) &&
+        isLoc(f.answer, 1200) &&
+        f.active is bool;
+    }
+
+    function isValidFeatureItem(it) {
+      return it is map && it.size() == 5 &&
+        it.keys().hasOnly(['id', 'icon', 'title', 'description', 'active']) &&
+        isValidId(it.id) &&
+        it.icon in ['map', 'shield', 'clock', 'snowflake', 'plane', 'credit-card'] &&
+        isLoc(it.title, 100) &&
+        isLoc(it.description, 320) &&
+        it.active is bool;
+    }
+
+    function isValidCtaBanner(banner) {
+      return banner is map && banner.size() == 5 &&
+        banner.keys().hasOnly(['eyebrow', 'title', 'body', 'buttonLabel', 'actionType']) &&
+        isLoc(banner.eyebrow, 80) &&
+        isLoc(banner.title, 160) &&
+        isLoc(banner.body, 500) &&
+        isLoc(banner.buttonLabel, 60) &&
+        banner.actionType in ['quoter', 'routes', 'whatsapp'];
+    }
+
+    function isValidSplitMedia(sm) {
+      return sm is map && sm.size() == 6 &&
+        sm.keys().hasOnly(['imageUrl', 'imageMediaId', 'imageAlt', 'imagePosition', 'body', 'buttonLabel']) &&
+        sm.imageUrl is string && sm.imageUrl.size() <= 500 &&
+        sm.imageMediaId is string && sm.imageMediaId.size() <= 128 &&
+        isLoc(sm.imageAlt, 180) &&
+        sm.imagePosition in ['left', 'right'] &&
+        isLoc(sm.body, 15000) &&
+        isLoc(sm.buttonLabel, 60);
+    }
+
+    function isValidExtraBlocks(eb) {
+      let custom = eb.customBlock;
+      return eb is map && eb.size() == 4 &&
+        eb.keys().hasOnly(['faqItems', 'featureItems', 'ctaBanner', 'customBlock']) &&
+        eb.faqItems is list && eb.faqItems.size() <= 20 &&
+        (eb.faqItems.size() == 0 || isValidFaqItem(eb.faqItems[0])) &&
+        eb.featureItems is list && eb.featureItems.size() <= 8 &&
+        (eb.featureItems.size() == 0 || isValidFeatureItem(eb.featureItems[0])) &&
+        isValidCtaBanner(eb.ctaBanner) &&
+        custom is map && custom.size() == 1 &&
+        custom.keys().hasOnly(['body']) &&
+        isLoc(custom.body, 15000);
+    }
+
+    function isValidSiteBlock(d) {
+      return d.size() == 9 &&
+        d.keys().hasOnly(['blockType', 'enabled', 'faqItems', 'featureItems', 'ctaBanner', 'customBody', 'splitMedia', 'tintBg', 'updatedAt']) &&
+        d.blockType in ['features', 'faq', 'ctaBanner', 'customBlock', 'splitMedia'] &&
+        d.enabled is bool &&
+        d.tintBg is bool &&
+        d.faqItems is list && d.faqItems.size() <= 20 &&
+        (d.blockType != 'faq' || d.faqItems.size() == 0 || isValidFaqItem(d.faqItems[0])) &&
+        d.featureItems is list && d.featureItems.size() <= 8 &&
+        (d.blockType != 'features' || d.featureItems.size() == 0 || isValidFeatureItem(d.featureItems[0])) &&
+        d.ctaBanner is map && d.ctaBanner.size() == 5 &&
+        (d.blockType != 'ctaBanner' || isValidCtaBanner(d.ctaBanner)) &&
+        d.customBody is map && d.customBody.size() == 3 &&
+        (d.blockType != 'customBlock' || isLoc(d.customBody, 15000)) &&
+        d.splitMedia is map && d.splitMedia.size() == 6 &&
+        (d.blockType != 'splitMedia' || isValidSplitMedia(d.splitMedia)) &&
+        d.updatedAt == request.time;
+    }
+
+    function isValidSiteContent(d) {
+      let t = d.theme;
+      let s = d.seo;
+      let h = d.hero;
+      let c = d.contact;
+      return d.size() >= 11 && d.size() <= 15 &&
+        d.keys().hasAll(['siteName', 'logoMediaId', 'logoUrl', 'logoAlt', 'faviconMediaId', 'faviconUrl', 'theme', 'seo', 'hero', 'contact', 'updatedAt']) &&
+        d.keys().hasOnly(['siteName', 'logoMediaId', 'logoUrl', 'logoAlt', 'faviconMediaId', 'faviconUrl', 'theme', 'seo', 'hero', 'contact', 'layout', 'nightTariff', 'tripExtras', 'extraBlocks', 'updatedAt']) &&
+        d.siteName is string && d.siteName.size() >= 1 && d.siteName.size() <= 80 &&
+        d.logoMediaId is string && d.logoUrl is string && d.logoAlt is string &&
+        d.faviconMediaId is string && d.faviconUrl is string &&
+        t is map && t.size() == 3 &&
+        isHex(t.primaryHex) && isHex(t.secondaryHex) && isHex(t.accentHex) &&
+        s is map && s.size() == 5 &&
+        s.metaTitle is map && s.metaDescription is map && s.keywords is map &&
+        s.ogImageUrl is string && s.ogMediaId is string &&
+        h is map && h.size() == 6 &&
+        h.kicker is map && h.headline is map && h.subheadline is map && h.ctaLabel is map &&
+        h.imageUrl is string && h.imageMediaId is string &&
+        c is map && c.size() == 5 &&
+        c.phone is string && c.whatsapp is string && c.email is string && c.address is string && c.hours is map &&
+        (!('layout' in d) || (d.layout is list && d.layout.size() <= 30)) &&
+        (!('nightTariff' in d) || isValidNightTariff(d.nightTariff)) &&
+        (!('tripExtras' in d) || (d.tripExtras is list && d.tripExtras.size() <= 15 && (d.tripExtras.size() == 0 || isValidTripExtra(d.tripExtras[0])))) &&
+        (!('extraBlocks' in d) || isValidExtraBlocks(d.extraBlocks)) &&
+        d.updatedAt == request.time;
+    }
+
+    function isValidMediaAsset(d) {
+      return d.size() == 10 &&
+        d.keys().hasOnly(['name', 'dataUrl', 'width', 'height', 'sizeBytes', 'quality', 'aspectPreset', 'altText', 'createdAt', 'updatedAt']) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
+        d.dataUrl is string && d.dataUrl.size() >= 30 && d.dataUrl.size() <= 480000 &&
+        d.dataUrl.matches('^data:image/webp;base64,[A-Za-z0-9+/=]+$') &&
+        d.width is number && d.width >= 16 && d.width <= 2400 &&
+        d.height is number && d.height >= 16 && d.height <= 2400 &&
+        d.sizeBytes is number && d.sizeBytes > 0 && d.sizeBytes <= 360000 &&
+        d.quality is number && d.quality >= 0.1 && d.quality <= 1.0 &&
+        d.aspectPreset is string && d.aspectPreset.size() <= 24 &&
+        d.altText is string && d.altText.size() <= 180 &&
+        d.createdAt is timestamp &&
+        d.updatedAt == request.time;
+    }
+
+    function isValidCmsSection(d) {
+      return d.size() == 8 &&
+        d.keys().hasOnly(['slug', 'title', 'description', 'sortOrder', 'showInNav', 'status', 'createdAt', 'updatedAt']) &&
+        d.slug is string && d.slug.size() >= 1 && d.slug.size() <= 80 && d.slug.matches('^[a-z0-9-]+$') &&
+        isLoc(d.title, 120) &&
+        isLoc(d.description, 400) &&
+        d.sortOrder is number && d.sortOrder >= 0 && d.sortOrder <= 1000 &&
+        d.showInNav is bool &&
+        d.status in ['published', 'draft'] &&
+        d.createdAt is timestamp &&
+        d.updatedAt == request.time;
+    }
+
+    function isValidCmsPage(d) {
+      return d.size() == 14 &&
+        d.keys().hasOnly(['sectionId', 'slug', 'title', 'excerpt', 'body', 'category', 'tags', 'imageUrl', 'imageMediaId', 'seoDescription', 'sortOrder', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(d.sectionId) &&
+        d.slug is string && d.slug.size() >= 1 && d.slug.size() <= 80 && d.slug.matches('^[a-z0-9-]+$') &&
+        isLoc(d.title, 140) &&
+        isLoc(d.excerpt, 360) &&
+        isLoc(d.body, 20000) &&
+        d.category is string && d.category.size() >= 1 && d.category.size() <= 60 &&
+        d.tags is list && d.tags.size() <= 10 &&
+        (d.tags.size() == 0 || (d.tags[0] is string && d.tags[0].size() <= 40)) &&
+        d.imageUrl is string && d.imageUrl.size() <= 500 &&
+        d.imageMediaId is string && d.imageMediaId.size() <= 128 &&
+        isLoc(d.seoDescription, 280) &&
+        d.sortOrder is number && d.sortOrder >= 0 && d.sortOrder <= 1000 &&
+        d.status in ['published', 'draft'] &&
+        d.createdAt is timestamp &&
+        d.updatedAt == request.time;
+    }
+
+    function isValidServiceTier(d) {
+      return d.size() == 14 &&
+        d.keys().hasOnly(['category', 'vehicleTier', 'name', 'description', 'baseFareArs', 'perKmArs', 'perMinArs', 'maxPassengers', 'maxLuggage', 'imageUrl', 'imageMediaId', 'active', 'sortOrder', 'updatedAt']) &&
+        d.category in ['urban', 'airport', 'excursion'] &&
+        d.vehicleTier in ['standard', 'suv4x4', 'van'] &&
+        isLoc(d.name, 100) &&
+        isLoc(d.description, 320) &&
+        d.baseFareArs is number && d.baseFareArs >= 0 && d.baseFareArs <= 10000000 &&
+        d.perKmArs is number && d.perKmArs >= 0 && d.perKmArs <= 1000000 &&
+        d.perMinArs is number && d.perMinArs >= 0 && d.perMinArs <= 500000 &&
+        d.maxPassengers is number && d.maxPassengers >= 1 && d.maxPassengers <= 24 &&
+        d.maxLuggage is number && d.maxLuggage >= 0 && d.maxLuggage <= 30 &&
+        d.imageUrl is string && d.imageUrl.size() <= 500 &&
+        d.imageMediaId is string && d.imageMediaId.size() <= 128 &&
+        d.active is bool &&
+        d.sortOrder is number && d.sortOrder >= 0 && d.sortOrder <= 1000 &&
+        d.updatedAt == request.time;
+    }
+
+    function isRouteWaypoint(w) {
+      return w is map && w.size() == 5 &&
+        w.keys().hasOnly(['id', 'label', 'address', 'lat', 'lng']) &&
+        w.id is string && w.id.size() >= 1 && w.id.size() <= 64 &&
+        w.label is string && w.label.size() <= 120 &&
+        w.address is string && w.address.size() <= 240 &&
+        w.lat is number && w.lat >= -90 && w.lat <= 90 &&
+        w.lng is number && w.lng >= -180 && w.lng <= 180;
+    }
+
+    function isValidFeaturedRoute(d) {
+      return d.size() >= 16 && d.size() <= 20 &&
+        d.keys().hasAll(['category', 'title', 'description', 'originName', 'originLat', 'originLng', 'destinationName', 'destinationLat', 'destinationLng', 'fixedFareArs', 'estimatedMin', 'imageUrl', 'imageMediaId', 'active', 'sortOrder', 'updatedAt']) &&
+        d.keys().hasOnly(['category', 'title', 'description', 'originName', 'originLat', 'originLng', 'destinationName', 'destinationLat', 'destinationLng', 'waypoints', 'isLoop', 'stopMinutes', 'estimatedKm', 'fixedFareArs', 'estimatedMin', 'imageUrl', 'imageMediaId', 'active', 'sortOrder', 'updatedAt']) &&
+        d.category in ['urban', 'airport', 'excursion'] &&
+        isLoc(d.title, 120) &&
+        isLoc(d.description, 360) &&
+        d.originName is string && d.originName.size() >= 2 && d.originName.size() <= 160 &&
+        d.originLat is number && d.originLat >= -90 && d.originLat <= 90 &&
+        d.originLng is number && d.originLng >= -180 && d.originLng <= 180 &&
+        d.destinationName is string && d.destinationName.size() >= 2 && d.destinationName.size() <= 160 &&
+        d.destinationLat is number && d.destinationLat >= -90 && d.destinationLat <= 90 &&
+        d.destinationLng is number && d.destinationLng >= -180 && d.destinationLng <= 180 &&
+        (!('waypoints' in d) || (d.waypoints is list && d.waypoints.size() <= 20 && (d.waypoints.size() == 0 || isRouteWaypoint(d.waypoints[0])))) &&
+        (!('isLoop' in d) || d.isLoop is bool) &&
+        (!('stopMinutes' in d) || (d.stopMinutes is number && d.stopMinutes >= 0 && d.stopMinutes <= 720)) &&
+        (!('estimatedKm' in d) || (d.estimatedKm is number && d.estimatedKm >= 0 && d.estimatedKm <= 2000)) &&
+        d.fixedFareArs is number && d.fixedFareArs >= 0 && d.fixedFareArs <= 10000000 &&
+        d.estimatedMin is number && d.estimatedMin >= 1 && d.estimatedMin <= 1440 &&
+        d.imageUrl is string && d.imageUrl.size() <= 500 &&
+        d.imageMediaId is string && d.imageMediaId.size() <= 128 &&
+        d.active is bool &&
+        d.sortOrder is number && d.sortOrder >= 0 && d.sortOrder <= 1000 &&
+        d.updatedAt == request.time;
+    }
+
+    function isPoint(pt) {
+      return pt is map && pt.size() == 3 &&
+        pt.keys().hasOnly(['address', 'lat', 'lng']) &&
+        pt.address is string && pt.address.size() <= 240 &&
+        pt.lat is number && pt.lng is number;
+    }
+
+    function isValidBooking(d) {
+      let f = d.fareBreakdown;
+      let p = d.payment;
+      return d.size() >= 22 && d.size() <= 25 &&
+        d.keys().hasAll(['userId', 'bookingCode', 'serviceType', 'serviceId', 'vehicleName', 'origin', 'destination', 'distanceKm', 'durationMin', 'scheduledFor', 'passengers', 'passengerName', 'passengerPhone', 'flightNumber', 'extras', 'notes', 'fareBreakdown', 'payment', 'status', 'driverNote', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['userId', 'bookingCode', 'serviceType', 'serviceId', 'vehicleName', 'origin', 'destination', 'waypoints', 'isLoop', 'routeTitle', 'distanceKm', 'durationMin', 'scheduledFor', 'passengers', 'passengerName', 'passengerPhone', 'flightNumber', 'extras', 'notes', 'fareBreakdown', 'payment', 'status', 'driverNote', 'createdAt', 'updatedAt']) &&
+        d.userId is string && d.serviceId is string &&
+        d.bookingCode is string && d.bookingCode.matches('^FTL-[A-Z0-9]{6}$') &&
+        d.serviceType in ['urban', 'airport', 'excursion'] &&
+        d.vehicleName is string && d.vehicleName.size() <= 100 &&
+        isPoint(d.origin) && isPoint(d.destination) &&
+        (!('waypoints' in d) || (d.waypoints is list && d.waypoints.size() <= 20 && (d.waypoints.size() == 0 || isPoint(d.waypoints[0])))) &&
+        (!('isLoop' in d) || d.isLoop is bool) &&
+        (!('routeTitle' in d) || (d.routeTitle is string && d.routeTitle.size() <= 120)) &&
+        d.distanceKm is number && d.distanceKm >= 0 && d.distanceKm <= 2000 &&
+        d.durationMin is number && d.durationMin >= 1 && d.durationMin <= 2400 &&
+        d.scheduledFor is string && d.scheduledFor.size() <= 64 &&
+        d.passengers is number && d.passengers >= 1 && d.passengers <= 24 &&
+        d.passengerName is string && d.passengerName.size() >= 2 && d.passengerName.size() <= 120 &&
+        d.passengerPhone is string && d.passengerPhone.size() >= 6 && d.passengerPhone.size() <= 40 &&
+        d.flightNumber is string && d.flightNumber.size() <= 32 &&
+        d.extras is list && d.extras.size() <= 15 &&
+        d.notes is string && d.notes.size() <= 400 &&
+        f is map && f.size() >= 4 && f.size() <= 7 &&
+        f.keys().hasAll(['baseArs', 'distanceArs', 'extrasArs', 'totalArs']) &&
+        f.keys().hasOnly(['baseArs', 'distanceArs', 'extrasArs', 'nightSurchargeArs', 'nightTariffApplied', 'nightTariffPercent', 'totalArs']) &&
+        f.baseArs is number && f.distanceArs is number && f.extrasArs is number && f.totalArs is number && f.totalArs >= 0 &&
+        (!('nightSurchargeArs' in f) || (f.nightSurchargeArs is number && f.nightSurchargeArs >= 0)) &&
+        (!('nightTariffApplied' in f) || f.nightTariffApplied is bool) &&
+        (!('nightTariffPercent' in f) || (f.nightTariffPercent is number && f.nightTariffPercent >= 0 && f.nightTariffPercent <= 150)) &&
+        p is map && p.size() == 5 &&
+        p.method in ['card', 'mercadopago', 'cash'] &&
+        p.status in ['paid', 'pending_cash'] &&
+        p.last4 is string && p.last4.size() <= 4 &&
+        p.brand is string && p.brand.size() <= 32 &&
+        p.transactionRef is string && p.transactionRef.size() <= 64 &&
+        d.status in ['confirmed', 'in_progress', 'completed', 'cancelled'] &&
+        d.driverNote is string && d.driverNote.size() <= 300 &&
+        d.createdAt is timestamp &&
+        d.updatedAt == request.time;
+    }
+
+    function isValidReview(d) {
+      return d.size() == 10 &&
+        d.keys().hasOnly(['userId', 'authorName', 'bookingCode', 'serviceCategory', 'rating', 'comment', 'language', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(d.userId) &&
+        d.authorName is string && d.authorName.size() >= 2 && d.authorName.size() <= 100 &&
+        d.bookingCode is string && d.bookingCode.size() <= 20 &&
+        d.serviceCategory in ['urban', 'airport', 'excursion'] &&
+        d.rating is number && d.rating >= 1 && d.rating <= 5 &&
+        d.comment is string && d.comment.size() >= 8 && d.comment.size() <= 800 &&
+        d.language in ['es', 'pt', 'en'] &&
+        d.status in ['pending', 'approved', 'rejected'] &&
+        d.createdAt is timestamp &&
+        d.updatedAt == request.time;
+    }
+
+    function isValidUserProfile(d) {
+      return d.size() == 9 &&
+        d.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'role', 'blocked', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+        isValidId(d.uid) &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120 &&
+        d.email is string && d.email.size() >= 3 && d.email.size() <= 160 &&
+        d.phone is string && d.phone.size() <= 40 &&
+        d.role in ['customer', 'admin'] &&
+        d.blocked is bool &&
+        d.preferredLanguage in ['es', 'pt', 'en'] &&
+        d.createdAt is timestamp &&
+        d.updatedAt == request.time;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Site Content (public singleton 'main')
+    match /siteContent/{docId} {
+      allow get: if docId == 'main';
+      allow create, update: if docId == 'main' && isAdmin() && isValidSiteContent(request.resource.data);
+      allow delete: if docId == 'main' && isAdmin();
+    }
+
+    // 2. Media Library (WebP images)
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(mediaId) && isValidMediaAsset(request.resource.data) && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin() && isValidId(mediaId) && isValidMediaAsset(request.resource.data) && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin() && isValidId(mediaId);
+    }
+
+    // 3. CMS Sections (Areas: Historia, Quienes somos, etc.)
+    match /cmsSections/{sectionId} {
+      allow get: if isValidId(sectionId) && (resource.data.status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create: if isAdmin() && isValidId(sectionId) && isValidCmsSection(request.resource.data) && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin() && isValidId(sectionId) && isValidCmsSection(request.resource.data) && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin() && isValidId(sectionId);
+    }
+
+    // 4. CMS Pages (Ordered child pages under sections)
+    match /cmsPages/{pageId} {
+      allow get: if isValidId(pageId) && (resource.data.status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create: if isAdmin() && isValidId(pageId) && isValidCmsPage(request.resource.data) && request.resource.data.createdAt == request.time && exists(/databases/$(database)/documents/cmsSections/$(request.resource.data.sectionId));
+      allow update: if isAdmin() && isValidId(pageId) && isValidCmsPage(request.resource.data) && request.resource.data.createdAt == resource.data.createdAt && exists(/databases/$(database)/documents/cmsSections/$(request.resource.data.sectionId));
+      allow delete: if isAdmin() && isValidId(pageId);
+    }
+
+    // 5. Transport Services & Fleet Tiers
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId) && (resource.data.active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+      allow create, update: if isAdmin() && isValidId(serviceId) && isValidServiceTier(request.resource.data);
+      allow delete: if isAdmin() && isValidId(serviceId);
+    }
+
+    // 6. Featured Routes & Excursions
+    match /routes/{routeId} {
+      allow get: if isValidId(routeId) && (resource.data.active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+      allow create, update: if isAdmin() && isValidId(routeId) && isValidFeaturedRoute(request.resource.data);
+      allow delete: if isAdmin() && isValidId(routeId);
+    }
+
+    // 7. Bookings (PII isolated to owner & admin)
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(bookingId) &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.status == 'confirmed' &&
+        request.resource.data.driverNote == '' &&
+        request.resource.data.createdAt == request.time &&
+        isValidBooking(request.resource.data) &&
+        isNotBlocked();
+      allow update: if isVerified() && isValidId(bookingId) &&
+        request.resource.data.userId == resource.data.userId &&
+        request.resource.data.bookingCode == resource.data.bookingCode &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        isValidBooking(request.resource.data) && (
+          isAdmin() ||
+          (
+            resource.data.userId == request.auth.uid &&
+            resource.data.status == 'confirmed' &&
+            request.resource.data.status == 'cancelled' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // 8. Passenger Reviews (Moderated)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (resource.data.status == 'approved' || (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin());
+      allow list: if resource.data.status == 'approved' || (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow create: if isVerified() && isValidId(reviewId) &&
+        request.resource.data.userId == request.auth.uid &&
+        (request.resource.data.status == 'pending' || isAdmin()) &&
+        request.resource.data.createdAt == request.time &&
+        isValidReview(request.resource.data) &&
+        isNotBlocked();
+      allow update: if isAdmin() && isValidId(reviewId) &&
+        request.resource.data.userId == resource.data.userId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        isValidReview(request.resource.data);
+      allow delete: if isVerified() && isValidId(reviewId) && ((isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin());
+    }
+
+    // 9. User Profiles & RBAC Roles (PII isolated, primary owner protected)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId) &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.blocked == false &&
+        (request.resource.data.role == 'customer' || (isPrimaryAdmin() && request.resource.data.role == 'admin')) &&
+        request.resource.data.createdAt == request.time &&
+        isValidUserProfile(request.resource.data);
+      allow update: if isVerified() && isValidId(userId) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.email == resource.data.email &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        !(resource.data.email.lower() == 'bicho44@gmail.com' && (request.resource.data.role != 'admin' || request.resource.data.blocked != false)) &&
+        isValidUserProfile(request.resource.data) && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            request.resource.data.role == resource.data.role &&
+            request.resource.data.blocked == resource.data.blocked &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'phone', 'preferredLanguage', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 10. Dynamic Repeatable Site Blocks
+    match /siteBlocks/{blockId} {
+      allow get: if isValidId(blockId) && (isAdmin() || (resource != null && resource.data.enabled == true));
+      allow list: if resource.data.enabled == true || isAdmin();
+      allow create, update: if isAdmin() && isValidId(blockId) && isValidSiteBlock(request.resource.data);
+      allow delete: if isAdmin() && isValidId(blockId);
+    }
+
+    // 11. Connection Health Test Doc (read-only)
+    match /test/connection {
+      allow get: if true;
+    }
+  }
+}

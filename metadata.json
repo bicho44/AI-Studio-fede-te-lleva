@@ -1,0 +1,6 @@
+{
+  "name": "Fedetelleva.com.ar",
+  "description": "Plataforma de movilidad privada, reservas con mapa local en tiempo real, pasarela multipago y CMS integral para San Carlos de Bariloche.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
